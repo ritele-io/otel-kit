@@ -6,4 +6,4 @@ app.get("/orders/:id", async () => trace.getTracer("app").startActiveSpan("price
   span.end();
   return { ok: true };
 }));
-app.listen(Number(process.env.PORT), "127.0.0.1").then(() => console.log("LISTENING"));
+app.listen(Number(process.env.PORT), process.env.HOST ?? "127.0.0.1").then(() => console.log("LISTENING"));

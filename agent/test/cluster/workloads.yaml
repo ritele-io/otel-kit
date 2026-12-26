@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: Namespace
+metadata: { name: ritele }
+---
+# Ritele and Kafka run as containers on the cluster's network; run.sh fills in their addresses.
+apiVersion: v1
+kind: Service
+metadata: { name: ritele, namespace: ritele }
+spec: { ports: [{ name: otlp, port: 4318 }] }
+---
+apiVersion: v1
+kind: Endpoints
+metadata: { name: ritele, namespace: ritele }
+subsets: [{ addresses: [{ ip: RITELE_IP }], ports: [{ name: otlp, port: 4318 }] }]
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: shop }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka, namespace: shop }
+spec: { ports: [{ name: broker, port: 9092 }] }
+---
+apiVersion: v1
+kind: Endpoints
+metadata: { name: kafka, namespace: shop }
+subsets: [{ addresses: [{ ip: KAFKA_IP }], ports: [{ name: broker, port: 9092 }] }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: checkout, namespace: shop }
+spec:
+  selector: { matchLabels: { app: checkout } }
+  template:
+    metadata:
+      labels: { app: checkout }
+      annotations: { resource.opentelemetry.io/ritele.domain: shop }
+    spec:
+      containers:
+        - name: app
+          image: agent-test/checkout
+          imagePullPolicy: Never
+          readinessProbe: { httpGet: { path: /readyz, port: 3000 }, periodSeconds: 2 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: checkout, namespace: shop }
+spec: { selector: { app: checkout }, ports: [{ port: 3000 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ledger, namespace: shop }
+spec:
+  selector: { matchLabels: { app: ledger } }
+  template:
+    metadata: { labels: { app: ledger } }
+    spec:
+      containers:
+        - name: app
+          image: agent-test/ledger
+          imagePullPolicy: Never
+          env: [{ name: PORT, value: "3000" }, { name: HOST, value: 0.0.0.0 }]
+          readinessProbe: { httpGet: { path: /readyz, port: 3000 }, periodSeconds: 2 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ledger, namespace: shop }
+spec: { selector: { app: ledger }, ports: [{ port: 3000 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker, namespace: shop }
+spec:
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata: { labels: { app: worker } }
+    spec:
+      containers: [{ name: app, image: agent-test/worker, imagePullPolicy: Never }]
+---
+# Already on otel-kit 0.12 as "name-in-code"; the annotation keeps that name once the operator injects one.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: legacy-deploy, namespace: shop }
+spec:
+  selector: { matchLabels: { app: legacy } }
+  template:
+    metadata:
+      labels: { app: legacy }
+      annotations: { resource.opentelemetry.io/service.name: name-in-code }
+    spec:
+      containers:
+        - name: app
+          image: agent-test/legacy
+          imagePullPolicy: Never
+          env: [{ name: PORT, value: "3000" }, { name: HOST, value: 0.0.0.0 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: legacy-deploy, namespace: shop }
+spec: { selector: { app: legacy }, ports: [{ port: 3000 }] }

@@ -5,10 +5,12 @@ COPY package.json package-lock.json tsconfig.json README.md LICENSE ./
 COPY src ./src
 RUN npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts
 WORKDIR /kit/agent
+# Every pod copies these files as it starts, so what the agent never loads is removed: maps, types, ES builds.
 COPY agent/package.json agent/package-lock.json agent/tsconfig.json agent/register.js ./
 COPY agent/src ./src
 RUN npm ci --ignore-scripts && npm run build && npm prune --ignore-scripts --omit=dev \
   && find node_modules -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.md' \) -delete \
+  && find node_modules -type d \( -path '*/build/esm' -o -path '*/build/esnext' \) -prune -exec rm -rf {} + \
   && mkdir /autoinstrumentation && cp -r package.json register.js dist node_modules /autoinstrumentation/ \
   && cp register.js /autoinstrumentation/autoinstrumentation.js \
   && chmod -R a+rX /autoinstrumentation

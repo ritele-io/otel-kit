@@ -44,3 +44,5 @@ Set them on the container: the agent starts before the service reads its `.env` 
 ## Tests
 
 `npm test`, after `npm install` in each folder of `test/apps`. `AGENT_TEST_NODE=<path>` runs the services on another Node.
+
+`test/cluster` proves the operator route: build its four images, load them and the agent into a kind cluster that has the operator, start Ritele and Kafka as containers on the `kind` network, apply `workloads.yaml` with their addresses in place of `RITELE_IP` and `KAFKA_IP`, annotate the `shop` namespace and restart it, call `checkout`, then run `node test/cluster/check.mjs <ritele url>`.

@@ -7,4 +7,4 @@ app.get("/orders/:id", (_request, response) => {
   trace.getTracer("app").startSpan("price.order").end();
   response.json({ ok: true });
 });
-app.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("LISTENING"));
+app.listen(Number(process.env.PORT), process.env.HOST ?? "127.0.0.1", () => console.log("LISTENING"));
