@@ -74,6 +74,19 @@ const freshTelemetryWithCleanGlobals = () => {
 afterEach(() => Telemetry.shutdown());
 
 describe("Telemetry.start", () => {
+  it("starts nothing where the injected agent already runs, and says so", () => {
+    const agentRunning = Symbol.for("@ritele/otel-kit.agentRunning");
+    const warned = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    const state = globalThis as unknown as Record<symbol, boolean | undefined>;
+
+    state[agentRunning] = true;
+    Telemetry.start(silentConfig);
+    delete state[agentRunning];
+
+    expect(Telemetry.isStarted).toBe(false);
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining("Ritele agent"));
+  });
+
   it("starts nothing outside the main thread, such as the thread serving module hooks", () => {
     jest.isolateModules(() => {
       jest.doMock("node:worker_threads", () => ({ isMainThread: false }));

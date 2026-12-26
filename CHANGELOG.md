@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+Added
+
+- **The kit yields to the injected Ritele agent.** Where the agent already runs in the process, `Telemetry.start()` does nothing and says so, so a service can keep the kit for `withSpan` and `observeConnectionPool` while its settings move to the environment.
+
 ## 0.13.0
 
 **Upgrading from `@omob/otel-kit`?** The package is now `@ritele/otel-kit` and lives at [ritele-io/otel-kit](https://github.com/ritele-io/otel-kit). Move in two steps: `npm uninstall @omob/otel-kit && npm install @ritele/otel-kit`, then change the import specifier. Nothing else changes: same API, same environment variables, same telemetry, including the instrumentation scope name `@omob/otel-kit`, which backends already deployed recognise.

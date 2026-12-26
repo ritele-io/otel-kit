@@ -39,6 +39,9 @@ const RELEASE_GLOBAL: Record<TelemetryGlobal, () => void> = {
   [TelemetryGlobal.CONTEXT_MANAGER]: () => context.disable(),
 };
 
+// set by the injected agent, which already runs an SDK with this kit's instrumentations in the process
+const AGENT_RUNNING = Symbol.for("@ritele/otel-kit.agentRunning");
+
 class TelemetryService {
   private sdk?: NodeSDK;
   private shutdownPromise?: Promise<void>;
@@ -51,6 +54,12 @@ class TelemetryService {
   start(config: ITelemetryConfig): void {
     // a worker's sdk would export its own isolate's runtime metrics and the process's cpu under the main thread's series
     if (this.sdk || config.enabled === false || !isMainThread) {
+      return;
+    }
+
+    if ((globalThis as unknown as Record<symbol, boolean | undefined>)[AGENT_RUNNING]) {
+      warn("@ritele/otel-kit left telemetry to the Ritele agent injected into this process; its settings in code are not used");
+
       return;
     }
 
