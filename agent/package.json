@@ -1,0 +1,22 @@
+{
+  "name": "@ritele/node-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "otel-kit as a preload, configured by environment variables, for injection into Node services",
+  "license": "MIT",
+  "main": "register.js",
+  "files": ["dist", "register.js"],
+  "engines": { "node": "^18.19.0 || >=20.6.0" },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
+    "test": "node test/run.mjs"
+  },
+  "dependencies": {
+    "@fastify/otel": "0.20.1",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/instrumentation-fastify": "0.57.0",
+    "@ritele/otel-kit": "file:../ritele-otel-kit-0.14.0.tgz"
+  },
+  "overrides": { "@opentelemetry/api": "1.10.0" },
+  "devDependencies": { "@types/node": "^20.0.0", "typescript": "^5.0.0" }
+}

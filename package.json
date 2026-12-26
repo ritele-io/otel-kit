@@ -1,6 +1,6 @@
 {
   "name": "@ritele/otel-kit",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Configurable OpenTelemetry bootstrap for Node services: traces, metrics and logs with pluggable exporters",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

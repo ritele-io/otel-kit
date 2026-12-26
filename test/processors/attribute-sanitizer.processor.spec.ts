@@ -27,6 +27,16 @@ describe("AttributeSanitizerProcessor", () => {
     expect(exportedAttributes()).toEqual({ "http.status_code": 200 });
   });
 
+  it("drops a Kafka message key and keeps the topic", () => {
+    const span = provider.getTracer("test").startSpan("probe");
+
+    span.setAttribute("messaging.kafka.message.key", "08030000000");
+    span.setAttribute("messaging.destination.name", "transfers");
+    span.end();
+
+    expect(exportedAttributes()).toEqual({ "messaging.destination.name": "transfers" });
+  });
+
   it("strips the query string a fastify span leaves on url.path", () => {
     const span = provider.getTracer("test").startSpan("probe");
 

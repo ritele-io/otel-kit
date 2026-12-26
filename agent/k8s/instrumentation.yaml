@@ -1,0 +1,15 @@
+# Applied once per cluster; a namespace opts in with
+#   instrumentation.opentelemetry.io/inject-nodejs: "ritele/ritele"
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata: { name: ritele, namespace: ritele }
+spec:
+  exporter: { endpoint: "http://ritele.ritele.svc:4318" }
+  propagators: [tracecontext, baggage]
+  nodejs:
+    image: ritele/node-agent:0.1.0
+    env:
+      - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+    resourceRequirements:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 128Mi }

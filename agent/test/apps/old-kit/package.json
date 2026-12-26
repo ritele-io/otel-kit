@@ -1,0 +1,1 @@
+{"name":"old-kit-app","private":true,"scripts":{"start":"node --require ./instrumentation.js server.js"},"dependencies":{"express":"^4.19.2","@omob/otel-kit":"^0.12.0","@opentelemetry/api":"1.9.0"}}

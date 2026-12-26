@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0
+
+Fixed
+
+- **A service that drains with `process.once("SIGTERM")` finishes its requests.** The kit flushed on the signal, found no listener left, and sent the signal again, which ended the process while requests were still in flight. `process.on` listeners and `handleShutdownSignals: false` were not affected.
+- **Kafka message keys no longer leave the process.** The kafkajs instrumentation puts `messaging.kafka.message.key` on every span, and a key is often a phone or account number.
+
+Added
+
+- **`agent/`**, the kit as a preload configured by environment variables, for injection into services that have no tracer.
+
 ## 0.13.0
 
 **Upgrading from `@omob/otel-kit`?** The package is now `@ritele/otel-kit` and lives at [ritele-io/otel-kit](https://github.com/ritele-io/otel-kit). Move in two steps: `npm uninstall @omob/otel-kit && npm install @ritele/otel-kit`, then change the import specifier. Nothing else changes: same API, same environment variables, same telemetry, including the instrumentation scope name `@omob/otel-kit`, which backends already deployed recognise.
