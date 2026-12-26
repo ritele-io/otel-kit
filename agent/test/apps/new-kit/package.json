@@ -1,1 +1,0 @@
-{"name":"new-kit-app","private":true,"scripts":{"start":"node --require ./instrumentation.js server.js"},"dependencies":{"express":"^4.19.2","@ritele/otel-kit":"file:../../../../ritele-otel-kit-0.14.0.tgz","@opentelemetry/api":"1.9.0"}}

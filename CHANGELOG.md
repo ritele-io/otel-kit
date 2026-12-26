@@ -2,9 +2,14 @@
 
 ## 0.14.0
 
+Fixed
+
+- **A service that drains with `process.once("SIGTERM")` finishes its requests.** The kit flushed on the signal, found no listener left, and sent the signal again, which ended the process while requests were still in flight. `process.on` listeners and `handleShutdownSignals: false` were not affected.
+- **Kafka message keys no longer leave the process.** The kafkajs instrumentation puts `messaging.kafka.message.key` on every span, and a key is often a phone or account number.
+
 Added
 
-- **The kit yields to the injected Ritele agent.** Where the agent already runs in the process, `Telemetry.start()` does nothing and says so, so a service can keep the kit for `withSpan` and `observeConnectionPool` while its settings move to the environment.
+- **`agent/`**, the kit as a preload configured by environment variables, for injection into services that have no tracer.
 
 ## 0.13.0
 

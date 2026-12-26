@@ -1,6 +1,9 @@
 import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { ATTR_URL_PATH } from "@opentelemetry/semantic-conventions";
 
+// still an incubating convention, whose subpath export only resolves under node16 module resolution
+const ATTR_MESSAGING_KAFKA_MESSAGE_KEY = "messaging.kafka.message.key";
+
 class AttributeSanitizerProcessor implements SpanProcessor {
   onStart(): void {
     return undefined;
@@ -13,6 +16,9 @@ class AttributeSanitizerProcessor implements SpanProcessor {
         delete span.attributes[key];
       }
     }
+
+    // services partition by customer, so the key is often a phone or account number
+    delete span.attributes[ATTR_MESSAGING_KAFKA_MESSAGE_KEY];
 
     // url.path is the path component, but @fastify/otel assigns the raw request url, so tokens and ids reach every span
     const path = span.attributes[ATTR_URL_PATH];

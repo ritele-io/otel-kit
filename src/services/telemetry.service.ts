@@ -39,9 +39,6 @@ const RELEASE_GLOBAL: Record<TelemetryGlobal, () => void> = {
   [TelemetryGlobal.CONTEXT_MANAGER]: () => context.disable(),
 };
 
-// set by the injected agent, which already runs an SDK with this kit's instrumentations in the process
-const AGENT_RUNNING = Symbol.for("@ritele/otel-kit.agentRunning");
-
 class TelemetryService {
   private sdk?: NodeSDK;
   private shutdownPromise?: Promise<void>;
@@ -54,12 +51,6 @@ class TelemetryService {
   start(config: ITelemetryConfig): void {
     // a worker's sdk would export its own isolate's runtime metrics and the process's cpu under the main thread's series
     if (this.sdk || config.enabled === false || !isMainThread) {
-      return;
-    }
-
-    if ((globalThis as unknown as Record<symbol, boolean | undefined>)[AGENT_RUNNING]) {
-      warn("@ritele/otel-kit left telemetry to the Ritele agent injected into this process; its settings in code are not used");
-
       return;
     }
 
@@ -255,9 +246,12 @@ class TelemetryService {
 
     for (const signal of SHUTDOWN_SIGNALS) {
       const handler = () => {
+        // counted now, because a host's process.once() listener is gone by the time the flush ends
+        const hostHandlesSignal = process.listenerCount(signal) > 1;
+
         this.shutdown(timeoutMillis)
           .catch((error) => console.error("@ritele/otel-kit failed to flush telemetry on shutdown", error))
-          .finally(() => this.resumeSignal(signal, config.exitOnSignal === true));
+          .finally(() => this.resumeSignal(signal, config.exitOnSignal === true, hostHandlesSignal));
       };
 
       this.signalHandlers.set(signal, handler);
@@ -271,12 +265,12 @@ class TelemetryService {
   }
 
   // hand the signal back so the host's own handlers run and the process exits with the conventional code
-  private resumeSignal(signal: NodeJS.Signals, exitOnSignal: boolean): void {
+  private resumeSignal(signal: NodeJS.Signals, exitOnSignal: boolean, hostHandlesSignal: boolean): void {
     if (exitOnSignal) {
       process.exit(0);
     }
 
-    if (process.listenerCount(signal) === 0) {
+    if (!hostHandlesSignal && process.listenerCount(signal) === 0) {
       process.kill(process.pid, signal);
     }
   }

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { cpSync } from "node:fs";
+import { createServer, get } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +25,17 @@ async function freePort() {
   return port;
 }
 
-async function collect(app, { env = {}, command = [node, "server.js"], paths = ["/orders/7?email=a@b.co"] } = {}) {
+// one connection per request: fetch keeps them open, and a draining server waits for that
+const read = (url) =>
+  new Promise((resolve) =>
+    get(url, { agent: false }, async (response) => {
+      let body = "";
+      for await (const chunk of response) body += chunk;
+      resolve(body);
+    }).on("error", () => resolve("cut off"))
+  );
+
+async function collect(app, { env = {}, command = [node, "server.js"], paths = ["/orders/7?email=a@b.co"], inFlight } = {}) {
   const spans = [];
   const metrics = new Set();
   const instances = new Set();
@@ -60,27 +71,32 @@ async function collect(app, { env = {}, command = [node, "server.js"], paths = [
     },
   });
   let output = "";
+  let pending;
   const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), CASE_TIMEOUT_MILLIS);
   const exited = new Promise((resolve) => child.on("close", resolve));
   const listening = new Promise((resolve) => {
-    const read = (chunk) => (output += chunk).includes("LISTENING") && resolve(true);
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
+    const append = (chunk) => (output += chunk).includes("LISTENING") && resolve(true);
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
     exited.then(() => resolve(false));
   });
   const served = await listening;
 
   if (served) {
-    for (const path of paths) await (await fetch(`http://127.0.0.1:${port}${path}`)).text();
+    for (const path of paths) await read(`http://127.0.0.1:${port}${path}`);
+    if (inFlight) {
+      pending = read(`http://127.0.0.1:${port}${inFlight}`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
     process.kill(child.pid, "SIGTERM");
   }
 
-  await exited;
+  const code = await exited;
   clearTimeout(timer);
   sink.closeAllConnections();
   sink.close();
 
-  return { served, output, spans, metrics, instances: instances.size, servers: spans.filter((span) => span.kind === 2) };
+  return { served, code, inFlight: await pending, output, spans, metrics, instances: instances.size, servers: spans.filter((span) => span.kind === 2) };
 }
 
 const agentLines = (result) => result.output.split("\n").filter((line) => line.startsWith("ritele-agent:"));
@@ -89,17 +105,19 @@ const named = { OTEL_SERVICE_NAME: "orders", OTEL_RESOURCE_ATTRIBUTES: "ritele.d
 
 const cases = {
   "fastify 5, untouched": async () => {
-    const r = await collect("fastify5", { env: named, paths: ["/readyz", "/orders/7?email=a@b.co"] });
+    const r = await collect("fastify5", { env: named, paths: ["/readyz", "/health/claims", "/orders/7?email=a@b.co"] });
+    const order = r.servers.find((span) => span.attributes["url.path"]?.startsWith("/orders"));
     const custom = r.spans.find((span) => span.name === "price.order");
 
     return {
       "serves": r.served,
-      "one server span, probe left out": r.servers.length === 1,
-      "names the route": r.servers[0]?.attributes["http.route"] === "/orders/:id",
+      "leaves out the probe, not a route under /health": r.servers.length === 2,
+      "names the route": order?.attributes["http.route"] === "/orders/:id",
+      "takes the version from package.json": order?.resource["service.version"] === "2.3.4",
       "drops the query string": !JSON.stringify(r.spans).includes("a@b.co"),
       "takes the service name from the environment": r.servers[0]?.resource["service.name"] === "orders",
       "takes the domain from the environment": r.servers[0]?.resource["ritele.domain"] === "shop",
-      "records the app's own span in the same trace": Boolean(custom) && custom.traceId === r.servers[0]?.traceId,
+      "records the app's own span in the same trace": Boolean(custom) && custom.traceId === order?.traceId,
       "sends request and CPU metrics": r.metrics.has("http.server.request.duration") && r.metrics.has("process.cpu.time"),
     };
   },
@@ -113,12 +131,11 @@ const cases = {
     };
   },
   "express as ES modules": async () => {
-    const r = await collect("express-esm");
+    const r = await collect("express-esm", { env: named });
 
     return {
       "one server span": r.servers.length === 1,
       "names the route": r.servers[0]?.attributes["http.route"] === "/orders/:id",
-      "falls back to the package name": r.servers[0]?.resource["service.name"] === "express-esm-app",
     };
   },
   "started through npm": async () => {
@@ -140,31 +157,38 @@ const cases = {
 
     return { "keeps the name in code": r.servers[0]?.resource["service.name"] === "name-in-code" };
   },
-  "otel-kit 0.12 with the agent forced on": async () => {
-    const r = await collect("old-kit", { env: { ...named, RITELE_AGENT: "on" }, command: ["npm", "run", "start"] });
-
-    return { "agent still stands down": starts(r) === 0 && r.output.includes("upgrade it"), "one server span": r.servers.length === 1 };
-  },
-  "otel-kit 0.14 with the agent on": async () => {
-    const r = await collect("new-kit", { env: { ...named, RITELE_AGENT: "on" }, command: ["npm", "run", "start"] });
+  "launched by a tool in node_modules": async () => {
+    const plain = await collect("fastify5", { env: named, command: [node, "node_modules/launcher/bin.js"] });
+    const kit = await collect("old-kit", { env: named, command: [node, "node_modules/launcher/bin.js"] });
 
     return {
-      "the kit yields": starts(r) === 1 && r.output.includes("left telemetry to the Ritele agent"),
-      "one server span and one SDK": r.servers.length === 1 && r.instances === 1,
-      "the app's own span is kept": r.spans.filter((span) => span.name === "price.order").length === 1,
+      "reads the service's package, not the tool's": plain.servers[0]?.resource["service.version"] === "2.3.4",
+      "sees the service's own tracer": starts(kit) === 0 && kit.output.includes("already depends on @omob/otel-kit"),
     };
   },
+  "drains with process.once": async () => {
+    const r = await collect("fastify5", { env: { ...named, DRAIN: "once" }, paths: ["/orders/7"], inFlight: "/slow" });
+
+    return { "the request in flight completes": r.inFlight === "done", "the service exits by itself": r.code === 0 };
+  },
+  "no service name": async () => {
+    const r = await collect("fastify5", { env: {} });
+
+    return { "serves and says why it stays off": r.served && r.spans.length === 0 && r.output.includes("OTEL_SERVICE_NAME is not set") };
+  },
   "no endpoint": async () => {
-    const r = await collect("fastify5", { env: { OTEL_EXPORTER_OTLP_ENDPOINT: "" } });
+    const r = await collect("fastify5", { env: { ...named, OTEL_EXPORTER_OTLP_ENDPOINT: "" } });
 
     return { "serves and stays quiet": r.served && r.spans.length === 0 && r.output.includes("is not set") };
   },
   "switched off": async () => {
-    const r = await collect("fastify5", { env: { RITELE_AGENT: "off" } });
+    const r = await collect("fastify5", { env: { ...named, RITELE_AGENT: "false" } });
 
     return { "serves and sends nothing": r.served && r.spans.length === 0 };
   },
 };
+
+for (const app of ["fastify5", "old-kit"]) cpSync(join(here, "launcher"), join(here, "apps", app, "node_modules/launcher"), { recursive: true });
 
 const only = process.argv[2];
 const chosen = Object.entries(cases).filter(([name]) => !only || name.includes(only));

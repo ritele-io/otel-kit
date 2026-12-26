@@ -1,19 +1,21 @@
+import type { IncomingMessage } from "node:http";
 import { FastifyInstrumentation } from "@opentelemetry/instrumentation-fastify";
 import { ExporterType, InstrumentationName, OtlpProtocol, QueryRedaction } from "@ritele/otel-kit";
 import type { IInstrumentationConfig, ITelemetryConfig } from "@ritele/otel-kit";
-import { IAppPackage } from "../agent.types";
+import { IActivation, IAppPackage } from "../agent.types";
 import { AgentEnvironmentVariable } from "../enums/agent-environment-variable.enum";
 import { installedVersion } from "../utils/app-package";
 import { readEnvironment, readList } from "../utils/environment";
 
-const PROBE_PATHS = ["/health", "/healthz", "/livez", "/readyz", "/metrics"];
+const PROBE_PATHS = ["/health", "/health/livez", "/health/readyz", "/healthz", "/livez", "/readyz", "/metrics"];
 const DEFAULT_DOC_TRACE_RATIO = 0.02;
 const FASTIFY = "fastify";
 
 class AgentConfigFactory {
-  static createConfig(app: IAppPackage | undefined): ITelemetryConfig {
+  static createConfig({ serviceName, app }: IActivation): ITelemetryConfig {
     return {
-      serviceName: AgentConfigFactory.serviceName(app),
+      serviceName,
+      serviceVersion: app?.version,
       traces: {
         exporter: ExporterType.OTLP,
         otlp: { protocol: readEnvironment(AgentEnvironmentVariable.PROTOCOL) as OtlpProtocol | undefined },
@@ -25,8 +27,10 @@ class AgentConfigFactory {
         : {}),
       instrumentation: {
         ...AgentConfigFactory.fastify(app),
-        ignoreIncomingPaths: readList(AgentEnvironmentVariable.IGNORE_PATHS) ?? PROBE_PATHS,
         config: {
+          [InstrumentationName.HTTP]: { ignoreIncomingRequestHook: AgentConfigFactory.ignoreProbes() },
+          [InstrumentationName.REDIS]: { dbStatementSerializer: (command: string) => command },
+          [InstrumentationName.MYSQL2]: { maskStatement: true },
           [InstrumentationName.IOREDIS]: { dbStatementSerializer: (command: string) => command },
           [InstrumentationName.KNEX]: { maxQueryLength: 0 },
           [InstrumentationName.GRPC]: { ignoreGrpcMethods: ["StreamingPull"] },
@@ -38,12 +42,11 @@ class AgentConfigFactory {
     };
   }
 
-  static serviceName(app: IAppPackage | undefined): string {
-    const attribute = readList(AgentEnvironmentVariable.RESOURCE_ATTRIBUTES)
-      ?.find((pair) => pair.startsWith("service.name="))
-      ?.slice("service.name=".length);
+  // the kit's ignoreIncomingPaths takes everything under a path, and /health/claims may be a business route
+  static ignoreProbes(): (request: IncomingMessage) => boolean {
+    const paths = new Set(readList(AgentEnvironmentVariable.IGNORE_PATHS) ?? PROBE_PATHS);
 
-    return readEnvironment(AgentEnvironmentVariable.SERVICE_NAME) ?? attribute ?? app?.name ?? "";
+    return (request) => paths.has((request.url ?? "").split("?")[0]);
   }
 
   static peers(): Record<string, string> {

@@ -6,6 +6,8 @@ otel-kit as a preload, so a Node service is traced without a dependency, a code 
 NODE_OPTIONS="--require /agent/register.js" OTEL_EXPORTER_OTLP_ENDPOINT=http://ritele:4318 OTEL_SERVICE_NAME=orders node server.js
 ```
 
+Mount `/agent` read-only and before setting `NODE_OPTIONS`: with the file missing, every `node` process in the container fails to start. To roll back, unset `NODE_OPTIONS`.
+
 ## On Kubernetes
 
 With the [OpenTelemetry Operator](https://opentelemetry.io/docs/platforms/kubernetes/operator/) installed, apply `k8s/instrumentation.yaml`, then:
@@ -23,10 +25,10 @@ Pod template annotations describe a service: `resource.opentelemetry.io/ritele.d
 
 | Variable | Default |
 | --- | --- |
-| `RITELE_AGENT` | `auto`: stands down where the service depends on otel-kit or another tracer. `on` ignores that, and needs otel-kit 0.14 or none. `off` |
-| `OTEL_SERVICE_NAME` | the name in the service's `package.json` |
+| `RITELE_AGENT` | `auto`: stands down where the service depends on otel-kit or another tracer. Any other value turns it off |
+| `OTEL_SERVICE_NAME` | required; the operator sets it |
 | `RITELE_PEERS` | none; `api.paystack.co=paystack,*.example.com=example` |
-| `RITELE_IGNORE_PATHS` | `/health,/healthz,/livez,/readyz,/metrics` |
+| `RITELE_IGNORE_PATHS` | `/health,/health/livez,/health/readyz,/healthz,/livez,/readyz,/metrics`, matched exactly |
 | `RITELE_DOC_TRACE_RATIO` | `0.02` |
 | `OTEL_LOGS_EXPORTER` | off; `otlp` sends pino, winston and bunyan lines |
 
@@ -35,6 +37,7 @@ Set them on the container: the agent starts before the service reads its `.env` 
 ## Limits
 
 - Node 18.19+ or 20.6+. On older versions the service runs untouched.
+- It adds about 100 MB of memory and up to a second of start-up. Check memory limits first.
 - Knex pools are not measured; call `observeConnectionPool` in the service.
 - A bundled service with no `package.json` cannot be checked for a tracer of its own. Set `RITELE_AGENT=off` if it has one.
 

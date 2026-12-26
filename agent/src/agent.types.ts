@@ -1,10 +1,10 @@
 export interface IAppPackage {
   path: string;
-  name?: string;
+  version?: string;
   dependencies: Record<string, string>;
 }
 
-export interface IAgentDecision {
-  start: boolean;
-  reason?: string;
+export interface IActivation {
+  serviceName: string;
+  app?: IAppPackage;
 }
